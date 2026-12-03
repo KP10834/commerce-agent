@@ -1,0 +1,17 @@
+{
+  "name": "commerce-agent-v2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local src/app.ts",
+    "test": "node --experimental-strip-types --test src/core.test.ts src/prototype.test.ts src/kernel.test.ts src/research.test.ts src/local-aladin.test.ts src/dialogue.test.ts src/login-resume.test.ts src/app-login.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@onkernel/sdk": "^0.156.0",
+    "chrome-devtools-mcp": "1.14.0",
+    "electron": "45.5.0",
+    "playwright": "^1.51.0",
+    "zod": "^3.25.76"
+  }
+}
