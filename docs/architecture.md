@@ -63,7 +63,9 @@ flowchart TB
         subgraph Execution["도구 실행 영역"]
             Browser["브라우저 실행기<br/>사이트·동작 제한·로그인 대기"]
             Wallet["지갑 연결·서명 실행기<br/>계정·권한·서명 내용 검증"]
-            Payment["결제 실행 어댑터<br/>동일 거래 키·제출·결과 조회"]
+            Payment["공통 결제 요청<br/>동일 거래 키·제출·결과 조회"]
+            CardRail["카드 어댑터<br/>PG 결제수단 참조"]
+            StableRail["스테이블코인 어댑터<br/>체인·토큰·수취인·수수료"]
         end
 
         subgraph Storage["로컬 보관 영역"]
@@ -115,15 +117,18 @@ flowchart TB
     User -->|"지갑에서 직접 승인"| Provider
     Wallet -->|"서명 결과 참조"| Payment
     Payment --> Mock
-    Payment -.->|"향후 연동"| PG
-    Payment -.->|"향후 연동"| Chain
+    Payment --> CardRail
+    Payment --> StableRail
+    CardRail -.->|"향후 연동"| PG
+    StableRail -->|"모의 서명 요청"| Wallet
+    StableRail -.->|"향후 연동"| Chain
     Payment --> Ledger
     Ledger -->|"기존 거래 결과 조회"| Payment
     Ledger --> DB
     API -->|"상태·대기 안내·결과"| UI
 
     classDef planned fill:#e8f0ff,stroke:#3973d6,color:#172c36;
-    class Identity,Policy,Wallet,Payment,Ledger,SecretBroker,Vault,OS,Provider planned;
+    class Identity,Policy,Wallet,Payment,CardRail,StableRail,Ledger,SecretBroker,Vault,OS,Provider planned;
 ```
 
 `API`·스케줄러·실행기는 현재 서버를 기반으로 확장한다.
@@ -227,7 +232,9 @@ flowchart LR
 | 제한된 위임 실행 키 | 필요한 경우에만 Vault와 서명 실행기에서 사용 |
 | 위임 내용·권한 범위·철회 상태 | DB<br>재사용 가능한 비밀 토큰은 Vault 참조로 분리 |
 | 원본 지갑 개인키·시드 | 사용자 외부 지갑에 유지 |
-| Chrome 쿠키·저장 비밀번호 | 일반 Chrome의 기존 보관 주체 유지<br>프로필 복사·원문 추출 없음 |
+| Chrome 쿠키·이미 저장된 비밀번호 | 일반 Chrome의 기존 보관 주체 유지<br>프로필 복사·원문 추출 없음 |
+| 사용자가 별도로 등록한 외부 사이트 로그인 비밀번호 | **추가 설계:** 전용 보안 입력창에서 받아 Vault에 암호화 저장<br>허용 사이트·필드에만 전용 도구로 입력 |
+| 카드 결제수단 | PG 보안 입력·토큰 연동 우선<br>카드 원문과 CVC를 재사용 Vault 항목으로 저장하지 않음 |
 
 초기 구현 후보는 암호화된 로컬 보관 파일과 Windows DPAPI·OS 보안 저장소다.
 현재 `src/vault.ts`는 미연결 DPAPI 함수일 뿐 위 구조가 구현된 것은 아니다.
@@ -239,7 +246,12 @@ HashiCorp Vault·클라우드 KMS 도입 여부는 서버형 배포나 운영 �
 잠긴 Vault를 모델이 자동으로 복호화하거나 잠금을 해제하지 못하도록 한다.
 로그·오류·백업·내보내기에 비밀값이 포함되지 않는지도 검증한다.
 
-## 7. 지갑과 결제 경로
+## 7. 카드·스테이블코인 결제 경로
+
+[결제수단 상세 설계](payment-methods.md)에 카드·스테이블코인 공통 요청과 Vault 보관 규칙을 정리했다.
+카드는 지원 PG의 결제수단 참조를 사용한다.
+스테이블코인은 지원 지갑·체인·토큰·수취인에 묶인 실행 경로를 사용한다.
+두 경로는 승인·예약·거래 기록을 공유하지만 실행·결과 확인을 분리한다.
 
 두 가지 사용자 경험을 구분한다.
 
@@ -269,7 +281,9 @@ PG와 지갑 직접 경로는 서로 다른 실행 어댑터다.
 한 실행에서 어느 경로를 사용할지 승인 내용에 묶는다.
 PG 처리 결과가 불명확하다고 지갑 직접 경로로 바꿔 재결제하지 않는다.
 결과 확인은 PG 경로에서는 PG 거래 상태를, 지갑 경로에서는 해당 체인의 결과·확정 기준을 사용한다.
-현재는 두 경로 모두 모의 응답만 사용한다.
+현재 카드·스테이블코인 경로는 모두 신규 설계다.
+기존 모의 결제 함수는 있지만 신규 경로와 현재 조회 앱은 아직 통합되지 않았다.
+구현·검증 시에는 두 경로 모두 모의 응답만 사용한다.
 
 ## 8. 예약·대기·재개의 전체 흐름
 
