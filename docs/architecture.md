@@ -2,6 +2,12 @@
 
 기준일: 2026-12-03
 
+[아키텍처·실행 흐름 시각 문서](architecture.html): 기술별 구성도와 단계별 실행 과정을 브라우저에서 확인한다.
+전체 앱 구성도는 화면 → 앱 서버 → 에이전트·MCP → 실행 권한·보안 → 실행 도구 순으로 위에서 아래로 읽는다.
+SQLite·외부 모델·Vault는 사용하는 영역 옆에 표시한다.
+구성도에는 Electron·Node.js·SQLite·Claude Code·MCP·Chrome·Kernel의 연결을 표시한다.
+내부 Vault·Windows DPAPI·결제 어댑터는 신규 설계로 구분한다.
+
 이 문서는 제품 전체의 기준 설계다.
 사용자 화면부터 로컬 Claude Code, 브라우저, 내부 Vault, 지갑, 결제 권한, 예약 실행, 결과 확인까지 포함한다.
 [상세 업무 설계](payment-scheduler-design.md)는 상태·테이블·기존 코드 연결 지점을 설명한다.

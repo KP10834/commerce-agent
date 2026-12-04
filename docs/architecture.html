@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결제 에이전트 · 아키텍처와 실행 흐름</title>
+<style>
+  :root { color-scheme:light; --bg:#f5f8f9; --ink:#172c3b; --muted:#526a7b; --line:#d8e2e7; --teal:#087681; --teal-bg:#e2f1f3; --blue:#335fc3; --blue-bg:#edf2ff; --orange:#ad490a; --orange-bg:#ffeddc; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; scroll-padding-top:24px; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.7 "Segoe UI","Malgun Gothic",sans-serif; word-break:keep-all; overflow-wrap:anywhere; }
+  main { max-width:1240px; margin:auto; padding:64px 40px 40px; }
+  a { color:var(--teal); text-underline-offset:4px; }
+  a:focus-visible { outline:3px solid var(--teal); outline-offset:5px; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font-size:clamp(32px,4.5vw,51px); line-height:1.3; letter-spacing:-2px; margin:12px 0 20px; }
+  h2 { font-size:29px; line-height:1.4; letter-spacing:-1px; }
+  h3 { font-size:20px; line-height:1.5; }
+  .eyebrow { color:var(--teal); font-size:13px; font-weight:700; letter-spacing:2px; }
+  .intro { color:var(--muted); font-size:19px; }
+  .meta { margin-top:22px; color:var(--muted); font-size:14px; }
+  nav { display:flex; flex-wrap:wrap; gap:12px 26px; padding:22px 0; margin:30px 0 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); font-size:15px; }
+  nav a { text-decoration:none; font-weight:600; }
+  section { margin-top:62px; }
+  .section-head { display:flex; align-items:baseline; gap:16px; margin-bottom:24px; }
+  .section-no { font-size:13px; color:var(--teal); font-weight:700; letter-spacing:1px; }
+  .caption { color:var(--muted); margin-top:10px; }
+  .badge { display:inline-block; padding:3px 12px; border-radius:30px; background:#eaf0f3; color:var(--muted); font-size:13px; font-weight:500; vertical-align:middle; }
+  .new { background:var(--blue-bg); color:var(--blue); }
+  .mock { background:var(--orange-bg); color:var(--orange); }
+  .notice { border-left:3px solid var(--orange); background:#fff4e9; padding:16px 20px; margin-top:28px; font-size:15px; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px 20px; font-size:14px; color:var(--muted); margin-bottom:18px; }
+  .legend span { display:flex; align-items:center; gap:7px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--teal); }
+  .dot.blue { background:var(--blue); }
+  .dot.orange { background:var(--orange); }
+  .boundary { border:1px solid var(--line); border-radius:16px; background:#fff; padding:26px; }
+  .boundary-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; font-size:14px; font-weight:700; color:var(--muted); }
+  .layers { display:grid; grid-template-columns:1fr 30px 1.5fr 30px 1fr; align-items:stretch; }
+  .card { padding:20px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+  .card.planned { background:#f7f9ff; border-color:#d5def5; }
+  .card .badge { margin-bottom:10px; }
+  .card p { margin-top:8px; font-size:15px; color:var(--muted); }
+  .arrow { align-self:center; text-align:center; font-size:24px; color:var(--teal); }
+  .support { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:18px; }
+  .support .card { background:white; }
+  .support h3 { font-size:17px; }
+  .external { margin-top:16px; border:1px dashed #adbdc7; border-radius:10px; padding:16px 20px; font-size:15px; color:var(--muted); }
+  .external strong { color:var(--ink); }
+  .timeline { list-style:none; padding:0; margin:0; counter-reset:step; }
+  .step { counter-increment:step; position:relative; padding:0 0 40px 88px; min-height:110px; }
+  .step::before { content:counter(step); position:absolute; left:0; top:0; width:52px; height:52px; display:grid; place-items:center; border:3px solid var(--teal); color:var(--teal); background:var(--bg); border-radius:50%; font-size:23px; z-index:1; }
+  .step::after { content:""; position:absolute; left:27px; top:54px; bottom:0; width:2px; background:var(--line); }
+  .step:last-child { padding-bottom:0; }
+  .step:last-child::after { display:none; }
+  .step h3 { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; padding-top:8px; font-size:23px; }
+  .flow { list-style:none; display:flex; flex-wrap:wrap; gap:8px; padding:0; margin:16px 0 12px; }
+  .flow li { background:var(--teal-bg); padding:7px 13px; border-radius:6px; }
+  .flow li+li::before { content:"→"; color:var(--teal); margin-right:12px; }
+  .step p { color:var(--muted); font-size:16px; }
+  .step.payment::before { border-color:var(--orange); color:var(--orange); }
+  .payment .flow li { background:var(--orange-bg); }
+  .payment .flow li+li::before { color:var(--orange); }
+  .detail { margin-top:12px; padding:12px 16px; border-left:2px solid var(--line); font-size:15px; color:var(--muted); }
+  code { font:0.9em Consolas,monospace; background:#eaf0f3; padding:2px 6px; border-radius:4px; overflow-wrap:anywhere; }
+  .rails { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .rail { padding:24px; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  .rail .label { color:var(--teal); font-size:12px; font-weight:700; letter-spacing:1.5px; margin-bottom:7px; }
+  .rail p { color:var(--muted); font-size:16px; margin-top:14px; }
+  .rail .flow { font-size:15px; }
+  .rules { display:grid; grid-template-columns:1fr 1fr; gap:0 30px; }
+  .rule { padding:18px 0; border-bottom:1px solid var(--line); }
+  .rule h3 { font-size:17px; margin-bottom:6px; }
+  .rule p { color:var(--muted); font-size:15px; }
+  footer { border-top:1px solid var(--line); margin-top:56px; padding-top:24px; font-size:14px; color:var(--muted); }
+  .refs { display:flex; flex-wrap:wrap; gap:8px 24px; margin-bottom:12px; }
+  @media(max-width:800px) { main { padding:32px 22px; } section { margin-top:42px; } .layers { grid-template-columns:1fr; gap:10px; } .arrow { transform:rotate(90deg); } .support,.rails,.rules { grid-template-columns:1fr; } .boundary { padding:18px; } .step { padding-left:68px; } .step h3 { font-size:20px; } .flow { font-size:15px; } }
+  @media(max-width:420px) { main { padding:28px 16px; } .step { padding-left:54px; } .step::before { width:38px; height:38px; font-size:19px; } .step::after { left:20px; top:40px; } h2 { font-size:25px; } .boundary-title { align-items:flex-start; flex-direction:column; } }
+  @media print { body { background:#fff; font-size:12px; } main { padding:0; max-width:none; } nav { display:none; } section { margin-top:28px; } h1 { font-size:32px; } h2 { font-size:23px; } .step,.card,.rail,.rule { break-inside:avoid; } .step { padding-bottom:24px; } * { print-color-adjust:exact; -webkit-print-color-adjust:exact; } }
+
+  .tech-scroll { overflow-x:auto; border-radius:16px; background:white; border:1px solid var(--line); }
+  .tech-scroll:focus-visible { outline:3px solid var(--teal); }
+  .tech-diagram { display:block; width:100%; min-width:1000px; font-family:"Segoe UI","Malgun Gothic",sans-serif; }
+  .zone-title { font-size:16px; font-weight:700; fill:#526a7b; }
+  .tech-node rect { fill:#fff; stroke:#78a6aa; stroke-width:1.5; }
+  .tech-node.planned rect { fill:#edf2ff; stroke:#7d9bd5; }
+  .tech-node.mock rect { fill:#fff2e5; stroke:#cf925e; }
+  .tech-node.future rect { fill:#f8fafb; stroke:#9aadb9; stroke-dasharray:5 4; }
+  .node-status { font-size:11px; font-weight:700; fill:#087681; }
+  .planned .node-status { fill:#335fc3; }
+  .mock .node-status { fill:#ad490a; }
+  .node-title { font-size:19px; font-weight:700; fill:#172c3b; }
+  .node-tech { font-size:14px; font-weight:600; fill:#263f52; }
+  .node-detail { font-size:12px; fill:#526a7b; }
+  .tech-edge { fill:none; stroke:#688493; stroke-width:1.6; }
+  .future-edge { stroke-dasharray:5 4; }
+  .edge-label { font-size:11px; fill:#526a7b; paint-order:stroke; stroke:#f4f8fa; stroke-width:5px; stroke-linejoin:round; }
+  .vault-note { margin-top:22px; padding:22px 24px; border:1px solid #c7d6f4; border-radius:12px; background:var(--blue-bg); }
+  .vault-note strong { font-size:21px; }
+  .vault-note p { margin-top:10px; font-size:16px; color:var(--muted); }
+  .stack-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; margin-top:20px; }
+  .stack-grid article { padding:20px; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  .stack-grid h3 { font-size:18px; margin-bottom:10px; }
+  .stack-grid p { font-size:14px; color:var(--muted); }
+  @media(max-width:800px) { .stack-grid { grid-template-columns:1fr; } }
+  @media print { .tech-diagram { min-width:0; } .tech-scroll { overflow:visible; } }
+
+  .overview-intro { margin:0 0 24px; color:var(--muted); font-size:16px; }
+  .app-map { padding:28px; border:1px solid var(--line); border-radius:18px; background:#fff; }
+  .app-user { max-width:500px; margin:auto; padding:16px 24px; text-align:center; background:#163e4a; color:white; border-radius:12px; font-size:21px; font-weight:700; }
+  .app-user span { display:block; font-size:14px; font-weight:400; color:#d9ecef; }
+  .app-pc { padding:22px; border:1px solid #b6cbd4; border-radius:14px; background:#f4f8fa; }
+  .app-boundary-label { margin-bottom:20px; color:var(--muted); font-size:14px; font-weight:700; }
+  .app-row { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,1.15fr); gap:18px; align-items:stretch; }
+  .app-layer { padding:18px; background:#fff; border:1px solid #9dbfc4; border-radius:10px; }
+  .app-layer-title { display:flex; align-items:baseline; gap:12px; margin-bottom:14px; }
+  .app-layer-title>span { color:var(--teal); font-size:13px; font-weight:700; }
+  .app-layer-title h3 { font-size:20px; }
+  .app-layer-title small { display:block; color:var(--muted); font-size:14px; font-weight:400; }
+  .app-modules { display:flex; align-items:stretch; gap:10px; font-size:14px; }
+  .app-modules>div { flex:1; padding:12px; background:#f0f6f6; border-radius:7px; }
+  .app-modules .app-inline-arrow { align-self:center; color:var(--teal); }
+  .app-map .app-new { background:var(--blue-bg); }
+  .app-map b { display:inline-block; font-size:11px; color:var(--blue); font-weight:600; }
+  .app-planned-text { color:var(--blue); }
+  .app-layer-note { margin-top:10px; font-size:12px; color:var(--muted); }
+  .app-side { padding:16px; border:1px solid #c3d1da; border-radius:10px; background:#fff; }
+  .app-side h3 { font-size:17px; margin:8px 0 6px; }
+  .app-side p { font-size:13px; color:var(--muted); }
+  .app-side-link { font-size:12px; color:var(--teal); }
+  .app-outside { border-style:dashed; }
+  .app-security { border-color:#96addc; }
+  .app-link { padding:12px 0; text-align:center; color:var(--teal); font-size:22px; font-weight:700; }
+  .app-link span { font-size:13px; font-weight:400; vertical-align:middle; }
+  .app-tools strong { display:block; margin-bottom:8px; font-size:16px; }
+  .app-targets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+  .app-targets>div { padding:18px; border:1px dashed #adbdc7; border-radius:10px; }
+  .app-targets h3 { font-size:17px; margin:10px 0 8px; }
+  .app-targets p { font-size:13px; color:var(--muted); }
+  .app-targets .app-mock-target { border-style:solid; border-color:#d7a170; background:#fff6ed; }
+  .tech-details { margin-top:24px; }
+  .tech-details summary { padding:16px 0; color:var(--teal); font-weight:600; cursor:pointer; }
+  .tech-details summary:focus-visible { outline:3px solid var(--teal); outline-offset:3px; }
+  @media(max-width:800px) { .app-map { padding:14px; } .app-pc { padding:12px; } .app-row,.app-targets { grid-template-columns:1fr; } .app-modules { flex-direction:column; } .app-modules .app-inline-arrow { transform:rotate(90deg); } .app-side { border-left:3px solid #9dbfc4; } .app-layer { padding:14px; } .app-link span { display:block; } }
+  .execution-flow { list-style:none; counter-reset:execution; padding:0; margin:0; }
+  .execution-flow li { counter-increment:execution; position:relative; margin-left:20px; padding:0 0 26px 44px; border-left:2px solid var(--line); }
+  .execution-flow li:last-child { padding-bottom:0; border-left-color:transparent; }
+  .execution-flow li::before { content:counter(execution); position:absolute; left:-19px; top:0; width:36px; height:36px; display:grid; place-items:center; border-radius:50%; background:var(--teal); color:white; font-size:16px; font-weight:700; }
+  .execution-flow h3 { font-size:20px; }
+  .execution-flow p { margin:5px 0; color:var(--muted); font-size:16px; }
+  .execution-flow li>span { font-size:13px; color:var(--teal); }
+  .execution-exceptions { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:26px; padding:20px; background:#fff; border:1px solid var(--line); border-radius:10px; font-size:14px; color:var(--muted); }
+  .execution-exceptions strong { color:var(--ink); }
+  .tech-details .timeline { margin-top:24px; }
+  @media(max-width:800px) { .execution-exceptions { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">COMMERCE AGENT / SYSTEM DESIGN</p>
+    <h1>결제 에이전트<br>기술 구성과 실행 구조</h1>
+    <p class="intro">사용자가 업무와 시간을 정하면, 앱이 실행 조건을 확인합니다.<br>로그인·승인·보관소 해제가 필요하면 기다리고, 같은 회차에서 이어갑니다.</p>
+    <p class="meta">설계 기준 2026.12.03 · 구성도 정리 2026.12.04 · 사용자 PC에서 실행하는 데스크톱 제품</p>
+    <nav aria-label="문서 목차">
+      <a href="#architecture">01 전체 구조</a><a href="#process">02 실행 흐름</a><a href="#methods">03 결제수단</a><a href="#vault">04 비밀정보 보관</a><a href="#recovery">05 대기와 장애</a>
+    </nav>
+    <div class="notice"><strong>현재 검증 범위는 모의 환경입니다.</strong><br>실제 가맹점은 허용된 조회만 진행합니다.<br>주문 제출·결제·서명은 로컬 생활상점·모의 PG·모의 지갑에서만 검증합니다.</div>
+  </header>
+
+  <section id="architecture" aria-labelledby="architecture-title">
+    <div class="section-head"><span class="section-no">01</span><h2 id="architecture-title">앱 전체가 어떻게 구성되는가</h2></div>
+    <div class="legend"><span><i class="dot" aria-hidden="true"></i>기존 실행 기반</span><span><i class="dot blue" aria-hidden="true"></i>신규 결제 설계</span><span><i class="dot orange" aria-hidden="true"></i>모의 제출·결과 확인</span></div>
+
+    <p class="overview-intro">위에서 아래로 읽으면 앱의 전체 구조와 요청이 전달되는 방향을 볼 수 있습니다.<br>오른쪽 상자는 해당 영역이 함께 사용하는 저장소·보안 기능·외부 서비스입니다.</p>
+    <div class="app-map" role="group" aria-label="위에서 아래로 읽는 전체 앱 구성도">
+      <div class="app-user">사용자<span>업무 요청 · 시간 설정 · 로그인 · 승인</span></div>
+      <div class="app-link">↓ <span>요청 입력</span></div>
+      <div class="app-pc">
+        <p class="app-boundary-label">사용자 PC · Commerce Agent 데스크톱 앱</p>
+        <div class="app-layer">
+          <div class="app-layer-title"><span>01</span><h3>사용자 화면 <small>Electron · HTML / CSS</small></h3></div>
+          <div class="app-modules"><div>업무 입력·대화</div><div>실행 현황·대기 안내</div><div class="app-new">예약·승인·연결 관리 <b>추가 설계</b></div></div>
+        </div>
+        <div class="app-link">↓ <span>로컬 HTTP · 127.0.0.1:3030</span></div>
+        <div class="app-row">
+          <div class="app-layer">
+            <div class="app-layer-title"><span>02</span><h3>앱 서버 <small>Node.js · TypeScript</small></h3></div>
+            <div class="app-modules"><div>API·앱 세션<br>요청 소유자 확인</div><div>스케줄러<br>실행 시점·회차 관리</div><div>업무 실행기<br>실행·대기·재개</div></div>
+            <p class="app-layer-note">기존 서버 기반 확장 · 결제 예약·회차 제어는 신규 설계</p>
+          </div>
+          <aside class="app-side"><span class="app-side-link">↔ 읽기·쓰기</span><h3>SQLite</h3><p>node:sqlite<br>사용자·예약·실행 기록<br><span class="app-planned-text">추가: 승인·위임·거래 기록</span></p></aside>
+        </div>
+        <div class="app-link">↓ <span>업무 실행기가 필요할 때 에이전트 시작</span></div>
+        <div class="app-row">
+          <div class="app-layer">
+            <div class="app-layer-title"><span>03</span><h3>에이전트·도구 연결 <small>Claude Code CLI · MCP SDK</small></h3></div>
+            <div class="app-modules"><div>Claude Code CLI<br>요청 해석·다음 행동 결정</div><span class="app-inline-arrow">→</span><div>MCP 서버 + Zod<br>도구 요청·입력 검증</div></div>
+            <p class="app-layer-note">로컬 프로세스 · 모델에는 비밀값 전달 금지</p>
+          </div>
+          <aside class="app-side app-outside"><span class="app-side-link">↔ 모델 API · PC 외부</span><h3>Claude 모델 서비스</h3><p>CLI가 모델 추론 요청<br>모델 응답은 CLI로 반환</p></aside>
+        </div>
+        <div class="app-link">↓ <span>모델이 요청한 도구를 서버에서 검증</span></div>
+        <div class="app-row">
+          <div class="app-layer app-security">
+            <div class="app-layer-title"><span>04</span><h3>실행 권한·보안 <small>Node.js 정책 검증</small></h3></div>
+            <div class="app-modules"><div>기존 제한<br>허용 사이트·동작 확인</div><div class="app-new">추가 검증<br>소유자·승인·위임·금액·기한</div></div>
+            <p class="app-layer-note">허용된 요청만 실행기에 전달 · 로그인 완료와 결제 승인은 별개</p>
+          </div>
+          <aside class="app-side app-new"><span class="app-side-link">↔ 자격증명 사용 허가</span><h3>내부 Vault <b>신규 설계</b></h3><p>암호화 로컬 보관소<br>Windows DPAPI로 키 보호<br>비밀값은 전용 실행기에만 전달</p></aside>
+        </div>
+        <div class="app-link">↓ <span>검증을 통과한 작업만 실행</span></div>
+        <div class="app-layer">
+          <div class="app-layer-title"><span>05</span><h3>실행 도구 <small>브라우저 · 카드 · 스테이블코인</small></h3></div>
+          <div class="app-modules app-tools"><div><strong>브라우저 실행기</strong>Chrome DevTools MCP<br>↓<br>사용자 Google Chrome<br><span class="app-layer-note">사용자가 연결·로그인 승인</span></div><div class="app-new"><strong>카드 어댑터 <b>신규 설계</b></strong>PG 결제수단 참조<br>모의 제출·거래 결과 조회</div><div class="app-new"><strong>코인 어댑터 <b>신규 설계</b></strong>지갑 연결·승인·서명<br>모의 제출·체인 결과 확인</div></div>
+          <p class="app-layer-note">도구 결과 → 업무 실행기 → SQLite 저장 → 사용자 화면에 상태·결과 표시</p>
+        </div>
+      </div>
+      <div class="app-link">↓ <span>도구별 대상 서비스에 연결</span></div>
+      <div class="app-targets">
+        <div><span class="badge">외부 · 조회만</span><h3>가맹점·공개 페이지</h3><p>사용자 Chrome으로 허용 조회<br>설정 시 Kernel API로 공개 조회</p></div>
+        <div class="app-mock-target"><span class="badge mock">로컬 · 모의 환경</span><h3>생활상점·모의 PG·지갑</h3><p>주문 제출·결제·서명 검증<br>현재 앱과 통합은 추가 작업</p></div>
+        <div><span class="badge new">외부 · 향후 연동</span><h3>다른 팀 PG·지갑·체인</h3><p>카드·코인 연동 계약 미정<br>실제 주문·결제 실행 금지</p></div>
+      </div>
+    </div>
+    <p class="caption">구성도는 앱의 계층과 연결 관계를 보여줍니다.<br>로그인·승인 대기와 결과 확인의 시간 순서는 아래 ‘02 실행 흐름’에서 확인합니다.</p>
+    <details class="tech-details"><summary>기술별 상세 연결도 펼치기</summary>
+<div class="tech-scroll" tabindex="0" role="region" aria-label="기술 구성도. 좁은 화면에서는 좌우로 스크롤할 수 있습니다.">
+<svg class="tech-diagram" viewBox="0 0 1160 930" role="img" aria-labelledby="tech-title tech-description" xmlns="http://www.w3.org/2000/svg">
+<title id="tech-title">결제 에이전트 기술 구성도</title>
+<desc id="tech-description">사용자 PC에서 Electron 화면과 Node.js 서버가 실행됩니다. 서버는 SQLite에 기록하고 Claude Code CLI를 시작합니다. CLI는 외부 Claude 모델과 통신하며 MCP로 도구를 요청합니다. 실행 권한 확인 후 Chrome 또는 Kernel을 사용합니다. 내부 Vault와 Windows DPAPI, 카드와 코인 어댑터는 신규 설계입니다. 비밀값은 모델에 전달하지 않습니다.</desc>
+<defs><marker id="tech-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="#688493"/></marker></defs>
+<rect x="12" y="12" width="856" height="900" rx="18" fill="#f4f8fa" stroke="#bacdd7"/>
+<rect x="892" y="12" width="256" height="900" rx="18" fill="#fff" stroke="#bacdd7" stroke-dasharray="6 5"/>
+<text x="36" y="43" class="zone-title">사용자 PC · 데스크톱 앱 + 로컬 서버</text>
+<text x="912" y="43" class="zone-title">외부 서비스</text>
+<path d="M260 153 H320" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="269" y="138" class="edge-label">로컬 HTTP</text>
+<path d="M560 153 H620" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="565" y="138" class="edge-label">프로세스 시작</text>
+<path d="M840 153 H912" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="853" y="138" class="edge-label">모델 API</text>
+<path d="M730 216 V310" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="636" y="266" class="edge-label">도구 요청 · MCP HTTP</text>
+<path d="M620 373 H560" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="565" y="356" class="edge-label">권한 검증</text>
+<path d="M440 216 V310" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="452" y="268" class="edge-label">실행 제어</text>
+<path d="M320 373 H260" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="267" y="356" class="edge-label">실행 기록</text>
+<path d="M320 187 H284 V283 H150 V310" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="51" y="275" class="edge-label">SQLite 읽기·쓰기</text>
+<path d="M440 436 V530" class="tech-edge future-edge" marker-end="url(#tech-arrow)"/><text x="451" y="486" class="edge-label">사용 목적·권한 확인</text>
+<path d="M260 593 H320" class="tech-edge future-edge" marker-end="url(#tech-arrow)"/><text x="270" y="578" class="edge-label">키 보호</text>
+<path d="M560 340 H590 V500 H730 V530" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="603" y="486" class="edge-label">허용된 도구 실행</text>
+<path d="M730 656 V750" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="625" y="706" class="edge-label">DevTools MCP · stdio</text>
+<path d="M840 593 H912" class="tech-edge" marker-end="url(#tech-arrow)"/><text x="851" y="578" class="edge-label">공개 조회</text>
+<path d="M440 656 V750" class="tech-edge future-edge" marker-end="url(#tech-arrow)"/><text x="450" y="710" class="edge-label">비밀값 → 전용 실행기</text>
+<path d="M320 813 H260" class="tech-edge future-edge" marker-end="url(#tech-arrow)"/><text x="266" y="798" class="edge-label">모의 제출</text>
+<path d="M560 847 H585 V895 H1020 V876" class="tech-edge future-edge" marker-end="url(#tech-arrow)"/><text x="592" y="884" class="edge-label">카드 → PG / 코인 → 지갑·체인 · 향후 계약 연동</text>
+<g class="tech-node existing" transform="translate(40 90)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">사용자 화면</text><text x="16" y="77" class="node-tech">Electron · HTML / CSS</text><text x="16" y="99" class="node-detail">요청 입력 · 실행 상태 확인</text><text x="16" y="117" class="node-detail">예약·승인 화면은 추가 설계</text></g>
+<g class="tech-node existing" transform="translate(320 90)"><rect width="240" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">앱 서버 · 업무 실행기</text><text x="16" y="77" class="node-tech">Node.js · TypeScript</text><text x="16" y="99" class="node-detail">node:http · 127.0.0.1:3030</text><text x="16" y="117" class="node-detail">예약·회차 제어는 확장 설계</text></g>
+<g class="tech-node existing" transform="translate(620 90)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">에이전트 프로세스</text><text x="16" y="77" class="node-tech">Claude Code CLI</text><text x="16" y="99" class="node-detail">작업별 실행 · 요청 해석</text><text x="16" y="117" class="node-detail">모델 추론은 외부 서비스</text></g>
+<g class="tech-node existing" transform="translate(912 90)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">모델 추론</text><text x="16" y="77" class="node-tech">Claude 모델 서비스</text><text x="16" y="99" class="node-detail">CLI의 요청에 응답</text><text x="16" y="117" class="node-detail">로컬 PC 밖에서 추론</text></g>
+<g class="tech-node existing" transform="translate(40 310)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">업무 데이터</text><text x="16" y="77" class="node-tech">SQLite · node:sqlite</text><text x="16" y="99" class="node-detail">예약 · 실행 · 대기 기록</text><text x="16" y="117" class="node-detail">승인·위임·거래 기록 추가</text></g>
+<g class="tech-node planned" transform="translate(320 310)"><rect width="240" height="126" rx="12"/><text x="16" y="25" class="node-status">신규 설계</text><text x="16" y="53" class="node-title">실행 권한 확인</text><text x="16" y="77" class="node-tech">Node.js 정책 검증</text><text x="16" y="99" class="node-detail">기존 사이트·동작 제한</text><text x="16" y="117" class="node-detail">추가: 승인·위임·금액 한도</text></g>
+<g class="tech-node existing" transform="translate(620 310)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">모델 도구 연결</text><text x="16" y="77" class="node-tech">MCP SDK · Zod</text><text x="16" y="99" class="node-detail">HTTP 전송 · 입력 스키마</text><text x="16" y="117" class="node-detail">조회 · 알라딘 · 완료 도구</text></g>
+<g class="tech-node planned" transform="translate(40 530)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">신규 설계</text><text x="16" y="53" class="node-title">보관소 키 보호</text><text x="16" y="77" class="node-tech">Windows DPAPI</text><text x="16" y="99" class="node-detail">OS 사용자에 묶어 보호</text><text x="16" y="117" class="node-detail">기존 함수 존재 · 연결 필요</text></g>
+<g class="tech-node planned" transform="translate(320 530)"><rect width="240" height="126" rx="12"/><text x="16" y="25" class="node-status">신규 설계</text><text x="16" y="53" class="node-title">내부 Vault</text><text x="16" y="77" class="node-tech">암호화 로컬 보관소</text><text x="16" y="99" class="node-detail">외부 비밀번호 · API 토큰</text><text x="16" y="117" class="node-detail">앱 사용자·목적별 접근 통제</text></g>
+<g class="tech-node existing" transform="translate(620 530)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">브라우저 실행기</text><text x="16" y="77" class="node-tech">chrome-devtools-mcp</text><text x="16" y="99" class="node-detail">Chrome: 기존 세션 사용</text><text x="16" y="117" class="node-detail">Kernel: 공개 조회만 사용</text></g>
+<g class="tech-node optional" transform="translate(912 530)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">설정 시 사용</text><text x="16" y="53" class="node-title">원격 브라우저</text><text x="16" y="77" class="node-tech">Kernel API · SDK</text><text x="16" y="99" class="node-detail">@onkernel/sdk</text><text x="16" y="117" class="node-detail">사용자 Chrome과 별도 세션</text></g>
+<g class="tech-node mock" transform="translate(40 750)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">모의 환경</text><text x="16" y="53" class="node-title">로컬 테스트 대상</text><text x="16" y="77" class="node-tech">생활상점 · 모의 PG·지갑</text><text x="16" y="99" class="node-detail">제출 · 서명 · 결과 검증</text><text x="16" y="117" class="node-detail">현재 조회 앱과 통합 필요</text></g>
+<g class="tech-node planned" transform="translate(320 750)"><rect width="240" height="126" rx="12"/><text x="16" y="25" class="node-status">신규 설계</text><text x="16" y="53" class="node-title">카드 · 코인 실행기</text><text x="16" y="77" class="node-tech">Node.js 결제 어댑터</text><text x="16" y="99" class="node-detail">거래 키 · 제출 · 결과 대조</text><text x="16" y="117" class="node-detail">카드·코인 경로별 처리</text></g>
+<g class="tech-node existing" transform="translate(620 750)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">현재 사용</text><text x="16" y="53" class="node-title">사용자 브라우저</text><text x="16" y="77" class="node-tech">Google Chrome</text><text x="16" y="99" class="node-detail">사용자가 연결·로그인 승인</text><text x="16" y="117" class="node-detail">실제 가맹점은 허용 조회만</text></g>
+<g class="tech-node future" transform="translate(912 750)"><rect width="220" height="126" rx="12"/><text x="16" y="25" class="node-status">향후 연동</text><text x="16" y="53" class="node-title">PG · 외부 지갑 · 체인</text><text x="16" y="77" class="node-tech">연동 제품·방식 미정</text><text x="16" y="99" class="node-detail">카드: 다른 팀 PG</text><text x="16" y="117" class="node-detail">코인: 외부 지갑 + 지원 체인</text></g>
+</svg></div>
+    <p class="caption">실선: 현재 구성의 연결 관계 · 점선: 신규 설계 또는 향후 연동<br>파란 상자는 추가 구현할 영역입니다. 기존 정책 검사와 DPAPI 함수 일부는 존재합니다.</p>
+    </details>
+    <div class="vault-note"><strong>Vault는 무엇을 쓰는가?</strong><p>현재 설계: <b>암호화된 로컬 보관소 + Windows DPAPI</b><br>내부 Vault는 이 보관·접근 통제 기능의 이름입니다.<br>HashiCorp Vault·클라우드 KMS는 도입이 확정되지 않았습니다.</p><p>모델에는 비밀값 대신 참조값과 처리 결과만 전달합니다.<br>외부 지갑의 원본 개인키·시드는 사용자 지갑에 유지합니다.</p></div>
+    <div class="stack-grid">
+      <article><h3>앱과 저장</h3><p><b>Electron</b> · 데스크톱 화면<br><b>Node.js + TypeScript</b> · API·실행 제어<br><b>SQLite</b> · 업무·실행 기록</p></article>
+      <article><h3>모델과 도구</h3><p><b>Claude Code CLI</b> · 에이전트 실행<br><b>MCP SDK + Zod</b> · 도구 연결·입력 검증<br><b>Chrome DevTools MCP / Kernel</b> · 브라우저 연결</p></article>
+      <article><h3>추가할 보안·결제</h3><p><b>내부 Vault + DPAPI</b> · 비밀정보 보호<br><b>정책 검증 확장</b> · 승인·위임·한도<br><b>카드·코인 어댑터</b> · 모의 실행·결과 확인</p></article>
+    </div>
+  </section>
+
+  <section id="process" aria-labelledby="process-title">
+    <div class="section-head"><span class="section-no">02</span><h2 id="process-title">업무가 실행되는 순서</h2></div>
+    <p class="overview-intro">앱의 실행 순서입니다.<br>결제 예약·권한 검증·Vault·결제 연동은 신규 설계이며, 제출은 모의 환경에서만 검증합니다.</p>
+    <ol class="execution-flow">
+      <li><h3>업무 등록</h3><p>사용자가 대상·금액·수단·시간을 확인합니다.</p><span>Electron 화면 → 앱 API</span></li>
+      <li><h3>예약 저장</h3><p>앱이 예약을 저장하고 실행 시각을 기다립니다.</p><span>Node.js 스케줄러 ↔ SQLite</span></li>
+      <li><h3>업무 실행</h3><p>실행기가 회차를 선점하고 필요한 에이전트·도구를 시작합니다.</p><span>Claude Code → MCP → Chrome / Kernel</span></li>
+      <li><h3>실행 권한 확인</h3><p>앱이 최종 내용과 승인·위임을 확인합니다.</p><span>정책 검증 → 필요 시 Vault·지갑 사용</span></li>
+      <li><h3>모의 결제 제출</h3><p>실행기가 거래 키를 저장하고 승인된 경로로 제출합니다.</p><span>카드 → 모의 PG / 코인 → 모의 지갑·체인</span></li>
+      <li><h3>결과 표시</h3><p>앱이 거래 결과를 대조하고 사용자에게 보여줍니다.</p><span>실행기 → SQLite → Electron 화면</span></li>
+    </ol>
+    <div class="execution-exceptions"><p><strong>로그인·승인·Vault 해제가 필요하면</strong><br>대기 상태를 저장하고, 사용자가 조작한 뒤 권한을 다시 확인해 이어갑니다.</p><p><strong>제출 후 결과를 모르면</strong><br>새 결제를 제출하지 않고 기존 거래 결과를 조회합니다.</p></div>
+    <p class="caption"><a href="architecture.md#8-예약대기재개의-전체-흐름">상세 설계</a> · 승인·대기·재개 조건과 거래 결과 확인 규칙</p>
+  </section>
+
+  <section id="methods" aria-labelledby="methods-title">
+    <div class="section-head"><span class="section-no">03</span><h2 id="methods-title">결제수단별 연결</h2></div>
+    <p class="overview-intro">승인·예약·거래 기록은 공통으로 관리하고, 제출 경로만 나눕니다.<br>두 경로 모두 신규 설계이며 모의 환경에서 검증합니다.</p>
+    <div class="rails">
+      <article class="rail"><h3>카드</h3><p>카드 어댑터 → 모의 PG<br>PG 거래 상태·영수증으로 결과 확인</p></article>
+      <article class="rail"><h3>스테이블코인</h3><p>코인 어댑터 → 모의 지갑·체인<br>거래 상태·체인 확정 여부로 결과 확인</p></article>
+    </div>
+    <p class="caption"><a href="payment-methods.md">결제수단 상세 설계</a> · 인증·키 보관·연동 조건</p>
+  </section>
+
+  <section id="vault" aria-labelledby="vault-title">
+    <div class="section-head"><span class="section-no">04</span><h2 id="vault-title">비밀정보는 어디에 보관하는가</h2></div>
+    <div class="rails">
+      <article class="rail"><h3>DB · 업무와 권한의 기록</h3><p>사용자·예약·실행·승인·위임·거래<br>지갑 공개 주소·자격증명 참조값<br>필요한 개인정보는 동의 후 암호화 보관</p><p>우리 서비스 비밀번호는 해시로 보관합니다.<br>복호화해서 사용하는 외부 비밀번호와 구분합니다.</p></article>
+      <article class="rail"><h3>내부 Vault <span class="badge new">신규 설계</span></h3><p>사용자가 별도로 등록한 외부 사이트 비밀번호<br>API·갱신 토큰·제한된 위임 실행 키<br>개인정보 암호화 키</p><p>접근 제어가 소유자·목적·실행 권한을 확인합니다.<br>OS 보안 저장소가 보관소 암호화 키를 보호합니다.</p></article>
+    </div>
+    <div class="detail">모델 → 자격증명 참조로 사용 요청 → 접근 제어 → 전용 실행기에서 사용 → 정제된 결과만 모델에 반환<br>민감값 입력 중에는 페이지 읽기·캡처·전체 DOM 반환을 차단하도록 설계합니다.<br>현재 <code>src/vault.ts</code>는 미연결 DPAPI 함수입니다. Vault 전체가 구현된 상태는 아닙니다.</div>
+  </section>
+
+  <section id="recovery" aria-labelledby="recovery-title">
+    <div class="section-head"><span class="section-no">05</span><h2 id="recovery-title">멈췄을 때 무엇을 하는가</h2></div>
+    <div class="rules">
+      <article class="rule"><h3>PC가 꺼져 예약 시각을 놓침</h3><p>누락 회차를 안내합니다.<br>지난 결제 회차를 몰아서 자동 실행하지 않습니다.</p></article>
+      <article class="rule"><h3>Chrome 연결·앱 세션 만료</h3><p>연결 또는 사용자 재인증을 기다립니다.<br>기존 승인만으로 새 결제를 실행하지 않습니다.</p></article>
+      <article class="rule"><h3>Vault 잠김·지갑 직접 승인 필요</h3><p>사용자 조작이 필요한 단계와 이유를 표시합니다.<br>해제·승인 후 기한과 권한을 다시 확인합니다.</p></article>
+      <article class="rule"><h3>위임 만료·철회·한도 초과</h3><p>실행을 중단합니다.<br>새 승인 또는 재위임이 있어야 이어갑니다.</p></article>
+      <article class="rule"><h3>제출 후 응답 유실·앱 재시작</h3><p>저장한 거래 키로 기존 거래부터 조회합니다.<br>결과를 모르는 동안 새 제출을 금지합니다.</p></article>
+      <article class="rule"><h3>제출 후 사용자가 취소 요청</h3><p>추가 실행을 중단합니다.<br>이미 제출한 거래 결과는 계속 구분해 안내합니다.</p></article>
+    </div>
+  </section>
+  <footer>
+    <div class="refs"><a href="architecture.md">전체 아키텍처 · 상세 구조와 검증 기준</a><a href="payment-scheduler-design.md">업무 상세 · 상태와 테이블</a><a href="payment-methods.md">결제수단 · 카드와 코인 계약</a><a href="../README.md">README · 실행 방법과 검증 범위</a></div>
+    <p>이 페이지는 기준 설계를 설명하는 요약 문서입니다.<br>파란 표시는 신규 설계이며 구현 완료를 뜻하지 않습니다.</p>
+  </footer>
+</main>
+</body>
+</html>
